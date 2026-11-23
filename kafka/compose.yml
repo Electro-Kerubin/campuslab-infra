@@ -1,0 +1,209 @@
+# Clúster Kafka del proyecto CampusLab: Zookeeper (3 nodos) + Kafka (3 brokers) + Kafka UI.
+# Es la topología de CONTEXT.md §7 (ec2-kafka) y §9 (tópicos), pensada para correr tal cual en local o en una EC2.
+#
+#   docker compose up -d                       # levanta todo y crea los tópicos (servicio kafka-init)
+#   docker compose ps                          # los 3 brokers deben quedar "healthy"
+#   docker compose logs kafka-init             # qué creó/alineó el servicio de inicialización
+#   docker compose down                        # apaga (los datos siguen en los volúmenes)
+#   docker compose down -v                     # apaga y BORRA los datos
+#
+# Accesos:
+#   - Kafka UI ............. http://localhost:8090   (tópicos, particiones, mensajes, consumer groups y lag)
+#   - Brokers desde el host . localhost:9092, localhost:9093, localhost:9094
+#   - Brokers entre contenedores (misma red docker) ... kafka1:29092, kafka2:29092, kafka3:29092
+#
+# Los microservicios se configuran con KAFKA_BOOTSTRAP_SERVERS=localhost:9092,localhost:9093,localhost:9094
+# (varios brokers: si uno cae, el cliente descubre el clúster por los otros).
+#
+# Dos listeners por broker:
+#   PLAINTEXT (29092) ........ tráfico entre brokers y desde otros contenedores (anuncia el nombre del servicio)
+#   PLAINTEXT_HOST (909x) .... tráfico desde el computador (anuncia localhost y el puerto publicado de ese broker)
+# Cada broker anuncia SU dirección: un cliente que se conecta a cualquiera descubre y habla con el broker líder de cada partición.
+# KAFKA_ADVERTISED_HOST es la dirección con la que los clientes de FUERA de docker llegan a los brokers: "localhost" en el
+# computador (por defecto) y la IP pública (elástica) de la instancia en AWS (ver aws/, que la define en el .env del servidor).
+# Si fuera incorrecta, el cliente se conecta al bootstrap pero luego no puede hablar con el broker líder de cada partición.
+#
+# Tolerancia a fallos (probar con `docker compose stop kafka2`): RF=3 y min.insync.replicas=2 => el clúster sigue leyendo y
+# escribiendo con acks=all aunque caiga UN broker; con dos caídos las escrituras con acks=all se rechazan (no se pierden datos).
+#
+# Para un solo broker de desarrollo (sin Zookeeper, menos RAM) usar compose.dev.yml.
+
+name: campuslab-kafka
+
+x-zookeeper: &zookeeper
+  image: confluentinc/cp-zookeeper:7.5.0
+  restart: unless-stopped
+  environment: &zookeeper-env
+    ZOOKEEPER_CLIENT_PORT: 2181
+    ZOOKEEPER_TICK_TIME: 2000
+    ZOOKEEPER_INIT_LIMIT: 5
+    ZOOKEEPER_SYNC_LIMIT: 2
+    # El quórum: los 3 nodos se conocen entre sí (puerto 2888: seguidores -> líder; 3888: elección de líder)
+    ZOOKEEPER_SERVERS: zookeeper1:2888:3888;zookeeper2:2888:3888;zookeeper3:2888:3888
+
+x-kafka: &kafka
+  image: confluentinc/cp-kafka:7.5.0
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:29092 > /dev/null 2>&1"]
+    interval: 15s
+    timeout: 15s
+    retries: 10
+    start_period: 45s
+  volumes:
+    - ./scripts:/scripts:ro            # scripts de administración: docker exec campuslab-kafka-1 bash /scripts/inspect.sh
+
+x-kafka-env: &kafka-env
+  KAFKA_ZOOKEEPER_CONNECT: zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+  # --- Los tópicos se crean a propósito (kafka-init, kafka-admin o las propias apps), nunca por accidente ---
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+  # --- Durabilidad: 3 copias de todo, y una escritura con acks=all necesita 2 al día ---
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_NUM_PARTITIONS: 3
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3            # __consumer_offsets: donde se guarda el progreso de cada consumer group
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"        # una réplica desactualizada nunca se vuelve líder (preferimos no disponible a perder datos)
+
+  # --- Retención por defecto del broker (cada tópico puede sobrescribirla, ver scripts/create-topics.sh) ---
+  KAFKA_LOG_RETENTION_HOURS: 168                       # 7 días
+  KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: 300000        # revisa cada 5 minutos qué segmentos ya pueden borrarse
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 3000
+  KAFKA_HEAP_OPTS: "-Xms512M -Xmx512M"                 # 3 brokers en un mismo computador
+
+services:
+  # ---------------------------------------------------------------- Zookeeper
+  zookeeper1:
+    <<: *zookeeper
+    container_name: campuslab-zookeeper-1
+    hostname: zookeeper1
+    environment:
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 1
+    volumes:
+      - zookeeper1-data:/var/lib/zookeeper/data
+      - zookeeper1-log:/var/lib/zookeeper/log
+
+  zookeeper2:
+    <<: *zookeeper
+    container_name: campuslab-zookeeper-2
+    hostname: zookeeper2
+    environment:
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 2
+    volumes:
+      - zookeeper2-data:/var/lib/zookeeper/data
+      - zookeeper2-log:/var/lib/zookeeper/log
+
+  zookeeper3:
+    <<: *zookeeper
+    container_name: campuslab-zookeeper-3
+    hostname: zookeeper3
+    environment:
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 3
+    volumes:
+      - zookeeper3-data:/var/lib/zookeeper/data
+      - zookeeper3-log:/var/lib/zookeeper/log
+
+  # ------------------------------------------------------------------ Kafka
+  kafka1:
+    <<: *kafka
+    container_name: campuslab-kafka-1
+    hostname: kafka1
+    depends_on: [zookeeper1, zookeeper2, zookeeper3]
+    ports:
+      - "9092:9092"
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 1
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka1:29092,PLAINTEXT_HOST://${KAFKA_ADVERTISED_HOST:-localhost}:9092
+    volumes:
+      - ./scripts:/scripts:ro
+      - kafka1-data:/var/lib/kafka/data
+
+  kafka2:
+    <<: *kafka
+    container_name: campuslab-kafka-2
+    hostname: kafka2
+    depends_on: [zookeeper1, zookeeper2, zookeeper3]
+    ports:
+      - "9093:9093"
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 2
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka2:29092,PLAINTEXT_HOST://${KAFKA_ADVERTISED_HOST:-localhost}:9093
+    volumes:
+      - ./scripts:/scripts:ro
+      - kafka2-data:/var/lib/kafka/data
+
+  kafka3:
+    <<: *kafka
+    container_name: campuslab-kafka-3
+    hostname: kafka3
+    depends_on: [zookeeper1, zookeeper2, zookeeper3]
+    ports:
+      - "9094:9094"
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 3
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka3:29092,PLAINTEXT_HOST://${KAFKA_ADVERTISED_HOST:-localhost}:9094
+    volumes:
+      - ./scripts:/scripts:ro
+      - kafka3-data:/var/lib/kafka/data
+
+  # --------------------------------------------------------------- Kafka UI
+  # Administración visual: brokers, tópicos (crear, configurar, ver mensajes), consumer groups y lag.
+  # Puerto 8090 en el host porque el 8080 lo usa el BFF.
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: campuslab-kafka-ui
+    restart: unless-stopped
+    depends_on:
+      kafka1: { condition: service_healthy }
+      kafka2: { condition: service_healthy }
+      kafka3: { condition: service_healthy }
+    ports:
+      - "8090:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: campuslab
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka1:29092,kafka2:29092,kafka3:29092
+      DYNAMIC_CONFIG_ENABLED: "true"
+
+  # ------------------------------------------------------------- kafka-init
+  # Crea (o alinea) los tópicos del proyecto con sus particiones, réplicas y configuración, y termina.
+  # Idempotente: se puede volver a ejecutar con `docker compose run --rm kafka-init`.
+  kafka-init:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: campuslab-kafka-init
+    restart: "no"
+    depends_on:
+      kafka1: { condition: service_healthy }
+      kafka2: { condition: service_healthy }
+      kafka3: { condition: service_healthy }
+    environment:
+      BOOTSTRAP: kafka1:29092,kafka2:29092,kafka3:29092
+      REPLICATION_FACTOR: 3
+      MIN_ISR: 2
+    volumes:
+      - ./scripts:/scripts:ro
+    entrypoint: ["bash", "/scripts/create-topics.sh"]
+
+volumes:
+  zookeeper1-data:
+  zookeeper1-log:
+  zookeeper2-data:
+  zookeeper2-log:
+  zookeeper3-data:
+  zookeeper3-log:
+  kafka1-data:
+  kafka2-data:
+  kafka3-data:

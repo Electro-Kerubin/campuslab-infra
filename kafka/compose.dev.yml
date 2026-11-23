@@ -1,12 +1,16 @@
-# Kafka de DESARROLLO LOCAL: un solo broker en modo KRaft (sin Zookeeper), suficiente para probar
-# ms-campuslab-audit (y report) en el computador.
+# Kafka de DESARROLLO LOCAL: un solo broker en modo KRaft (sin Zookeeper), suficiente para probar los microservicios
+# (bookings, audit, report) en el computador con poca memoria.
 #
 #   docker compose -f compose.dev.yml up -d
 #   docker exec campuslab-kafka-dev /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
 #
-# El clúster del proyecto (Zookeeper x3 + Kafka x3 brokers + Kafka UI, ver README) va en compose.yml y
-# todavía no está definido. Los tópicos se crean solos la primera vez que alguien los usa
-# (bookings.events, etc.) con 3 particiones, como indica CONTEXT.md.
+# El clúster completo del proyecto (Zookeeper x3 + Kafka x3 brokers + Kafka UI) está en compose.yml.
+#
+# Con UN broker no caben 3 réplicas ni min.insync.replicas=2. Antes de arrancar los microservicios:
+#   export KAFKA_TOPIC_REPLICAS=1       (PowerShell: $env:KAFKA_TOPIC_REPLICAS = "1")
+# y los tópicos se crean con 1 réplica (las apps los declaran solas al arrancar). Con ms-campuslab-kafka-admin:
+# POST /api/kafka/topics/provision ajusta solo el factor de replicación al número de brokers.
+# Este broker deja activada la creación automática de tópicos (comodidad de desarrollo); el clúster de compose.yml no.
 
 name: campuslab-kafka-dev
 

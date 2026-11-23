@@ -1,0 +1,2 @@
+# Los scripts se montan dentro de contenedores Linux: con finales de línea CRLF (Windows) bash falla con "$'\r': command not found"
+*.sh text eol=lf
