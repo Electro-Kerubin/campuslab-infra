@@ -33,8 +33,8 @@
       </when>
     </choose>
 
-    <!-- 3) JWT de Entra ID. Hoy el frontend envia el id_token, cuyo audience es el clientId del SPA
-         (NO api://campuslab-bff). /api/public/ es publico en el BFF y queda exceptuado. -->
+    <!-- 3) JWT de Entra ID. El frontend envia un access token v2.0 de la API: su audience es el clientId
+         de la App Registration y trae el scope en "scp". /api/public/ es publico en el BFF y queda exceptuado. -->
     <choose>
       <when condition='@(!context.Request.Url.Path.Contains("/api/public/"))'>
         <validate-jwt header-name="Authorization" require-scheme="Bearer" failed-validation-httpcode="401" failed-validation-error-message="Token invalido o ausente">
@@ -45,6 +45,12 @@
           <issuers>
             <issuer>https://login.microsoftonline.com/7da49cdc-96c1-4342-bf8b-54142c0c27d8/v2.0</issuer>
           </issuers>
+          <!-- Exige el scope de la API: el id_token tiene el mismo audience pero no trae "scp" -->
+          <required-claims>
+            <claim name="scp" match="any" separator=" ">
+              <value>access_as_user</value>
+            </claim>
+          </required-claims>
         </validate-jwt>
       </when>
     </choose>

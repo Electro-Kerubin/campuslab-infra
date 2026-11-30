@@ -47,7 +47,7 @@ curl -si -X OPTIONS $U/api/bookings/1/status -H "Origin: http://localhost:4200" 
 
 ## Notas
 
-- **Audience del JWT:** el frontend envía el `id_token`, por eso `validate-jwt` exige el `clientId` del SPA (`34af23ca-…`) y no `api://campuslab-bff`.
+- **Token:** el frontend envía un **access token** v2.0 (`MsalInterceptor`) con el scope `access_as_user`. `validate-jwt` exige como audience el `clientId` (`34af23ca-…`) y ese scope en `scp`. Al cambiar `policy-v1.xml` hay que volver a aplicarla con `./aplicar-politica.sh`.
 - **Origen permitido:** hoy solo `http://localhost:4200`. Para un frontend desplegado, agregar otro `<origin>` en `policy-v1.xml` y volver a aplicarla.
 - **`az rest` en Windows:** las respuestas de APIM traen BOM y rompen la consola `cp1252`; por eso `aplicar-politica.sh` guarda la respuesta con `--output-file`.
 - **No exponer `ms-campuslab-mq-admin`** (crea y borra colas) por este gateway.
