@@ -18,7 +18,8 @@ infra/
 ├── apps/
 │   └── compose.yml      # orquesta los microservicios (bookings-svc, catalog-svc, notify-svc, report-svc, audit-svc)
 ├── db/
-│   └── aws/             # PostgreSQL en la nube: RDS con las 4 bases de los servicios (scripts + README)
+│   ├── aws/             # PostgreSQL en la nube: RDS con las 4 bases de los servicios (scripts + README)
+│   └── datos-demo/      # carga datos de demostración en las bases locales (labs, recursos, reservas, reportes)
 ├── mq/
 │   ├── compose.yml      # RabbitMQ (clúster de 2 nodos) + Management UI
 │   ├── rabbitmq.conf    # formación automática del clúster (peer discovery)
