@@ -1,0 +1,13 @@
+# Frontend de CampusLab en la instancia de AWS (/opt/frontend). La imagen la publica el pipeline en Docker Hub.
+# FRONTEND_IMAGE vive en /opt/frontend/.env y lo cambia deploy.sh en cada despliegue.
+services:
+  frontend:
+    image: ${FRONTEND_IMAGE}
+    container_name: campuslab-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # tls.crt y tls.key: autofirmado hoy; se reemplaza por Let's Encrypt al abrir la aplicación a internet
+      - /opt/frontend/certs:/etc/nginx/certs:ro
