@@ -381,9 +381,9 @@ def cargar_usuarios():
 
 
 def cargar_reservas(rng, bookings, users):
-    rows = psql('bookings_db', 'INSERT INTO bookings (resource_id, student_email, purpose, start_time, end_time, status, '
+    rows = psql('bookings_db', 'INSERT INTO bookings (resource_id, student_email, student_name, purpose, start_time, end_time, status, '
                 'created_at, updated_at) VALUES ' + ',\n'.join(
-                    f"({b['resource']['id']}, '{b['student']}@duocuc.cl', {q(b['purpose'])}, {local_naive(b['start'])}, "
+                    f"({b['resource']['id']}, '{b['student']}@duocuc.cl', {q(b['student'].replace('.', ' ').title())}, {q(b['purpose'])}, {local_naive(b['start'])}, "
                     f"{local_naive(b['end'])}, '{b['status']}', {local_naive(b['created'])}, {local_naive(b['updated'])})"
                     for b in bookings) + ' RETURNING id;')
     for b, (booking_id,) in zip(bookings, rows):
@@ -459,7 +459,10 @@ def cargar_auditoria_y_reportes(bookings, users):
             utc = at.astimezone(timezone.utc)
             if status == 'SOLICITADA':
                 hourly[(res['lab_id'], utc.replace(minute=0))][0] += 1
-            usage[(res['id'], utc.replace(hour=0, minute=0))] += b['qty']
+            if status == 'EN_USO':
+                # Igual que ms-report: un uso por reserva al pasar a EN_USO, en el día de Chile (hora del PC)
+                local = at.astimezone(TZ_LOCAL)
+                usage[(res['id'], local.replace(hour=0, minute=0, second=0, microsecond=0))] += b['qty']
 
         first, last = b['events'][0][1], b['events'][-1][1]
         cycle = round((last - first).total_seconds() / 60, 2) if b['status'] == 'DEVUELTA' else None
