@@ -1,0 +1,57 @@
+# Los 8 microservicios de CampusLab en una sola EC2 (ver apps/aws/README.md).
+# Red del host: los servicios se llaman entre sí por localhost, igual que en el PC.
+# Desde fuera solo se llega al BFF, a través de Caddy (HTTPS); el security group no abre los puertos 8080-8087.
+x-java: &java
+  # Con glibc (no alpine): la compresión Snappy de Kafka falla sobre musl
+  image: eclipse-temurin:21-jre
+  network_mode: host
+  restart: unless-stopped
+  command: ["java", "-jar", "/app.jar"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  catalog:
+    <<: *java
+    env_file: [env/common.env, env/catalog.env]
+    volumes: ["./jars/catalog.jar:/app.jar:ro"]
+  bookings:
+    <<: *java
+    env_file: [env/common.env, env/bookings.env]
+    volumes: ["./jars/bookings.jar:/app.jar:ro"]
+  audit:
+    <<: *java
+    env_file: [env/common.env, env/audit.env]
+    volumes: ["./jars/audit.jar:/app.jar:ro"]
+  report:
+    <<: *java
+    env_file: [env/common.env, env/report.env]
+    volumes: ["./jars/report.jar:/app.jar:ro"]
+  notify:
+    <<: *java
+    env_file: [env/common.env, env/notify.env]
+    # /data guarda los eventId ya procesados: sobrevive a reinicios y a cada publicación
+    volumes: ["./jars/notify.jar:/app.jar:ro", "./data/notify:/data"]
+  mq-admin:
+    <<: *java
+    env_file: [env/common.env, env/mq-admin.env]
+    volumes: ["./jars/mq-admin.jar:/app.jar:ro"]
+  kafka-admin:
+    <<: *java
+    env_file: [env/common.env, env/kafka-admin.env]
+    volumes: ["./jars/kafka-admin.jar:/app.jar:ro"]
+  bff:
+    <<: *java
+    env_file: [env/common.env, env/bff.env]
+    volumes: ["./jars/bff.jar:/app.jar:ro"]
+
+  https:
+    image: caddy:2-alpine
+    network_mode: host
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${API_HOST:?falta API_HOST en .env}", "--to", "localhost:8080"]
+    volumes: ["caddy_data:/data"]
+
+volumes:
+  caddy_data:

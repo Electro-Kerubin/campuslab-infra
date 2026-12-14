@@ -12,6 +12,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 ME="$(my_ip)/32"
 KEEP=",${KEEP_CIDRS:-},"
+# La EC2 de los microservicios (apps/aws) entra por su IP fija: no es una IP de persona y no se debe quitar
+APPS_HOST="$(grep -E '^APPS_HOST=' "$SECRETS_DIR/apps.env" 2>/dev/null | cut -d= -f2 | tr -d '\r' || true)"
+[ -n "$APPS_HOST" ] && KEEP="$KEEP$APPS_HOST/32,"
 echo "Tu IP actual: $ME   (región $REGION)"
 
 for NAME in campuslab-kafka campuslab-db campuslab-rabbitmq; do
